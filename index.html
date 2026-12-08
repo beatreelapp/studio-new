@@ -79,6 +79,13 @@
         sampleBox.position.set(0, 1, 0);
         sampleBox.castShadow = true;
         interactiveObjects.add(sampleBox);
+        for (let i = 1; i < 50; i++) {
+            const cube = sampleBox.clone();
+            const row = Math.floor((i - 1) / 7);
+            const column = (i - 1) % 7;
+            cube.position.set((column - 3) * 4, 1, -(row + 1) * 4);
+            interactiveObjects.add(cube);
+        }
 
         const sphereGeo = new THREE.SphereGeometry(1.2, 32, 32);
         const sphereMat = new THREE.MeshStandardMaterial({ color: 0xff4757 });

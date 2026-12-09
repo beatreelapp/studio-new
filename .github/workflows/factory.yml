@@ -1,0 +1,90 @@
+name: Wall factory
+
+# Runs when the game asks for something to be built (factory/jobs/<id>.json), or by hand from the Actions tab.
+#  - walls: a depth map (white = near) for each wall picture, with Depth Anything V2 Small -> depth/<key>.png
+#  - guest: a guest's picture becomes a 3D model on a free TRELLIS space on Hugging Face, then gets bones and
+#    moves (Blender's Python module + the Quaternius animation library) -> guests3d/<key>.glb
+# The game shows these step names as its progress, so keep them.
+on:
+  push:
+    paths: ['factory/jobs/**.json']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wall-factory
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Get the pictures
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}   # the newest workers and results, even for a run that waited in line
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/videos/
+            !/takes/
+      - name: 'Tools: what to build'
+        id: what
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import glob, json, os
+          kinds = set()
+          for p in glob.glob('factory/jobs/*.json'):
+              if not os.path.exists('factory/done/' + os.path.basename(p)):
+                  kinds.add(json.load(open(p)).get('kind', 'walls'))
+          print('walls=' + str('walls' in kinds).lower())
+          print('guest=' + str('guest' in kinds).lower())
+          PY
+      - name: 'Tools: Python'
+        uses: actions/setup-python@v5
+        with:
+          python-version: |
+            3.11
+            3.12
+          cache: pip
+          cache-dependency-path: factory/requirements*.txt
+      - name: 'Tools: AI model cache'
+        if: steps.what.outputs.walls == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: depth-anything-v2-small-1
+      - name: 'Tools: install'
+        if: steps.what.outputs.walls == 'true'
+        run: pip install -r factory/requirements.txt
+      - name: 'Tools: guest'
+        if: steps.what.outputs.guest == 'true'
+        run: |
+          pip install -r factory/requirements-guest.txt
+          python3.11 -m pip install -r factory/requirements-blender.txt
+          sudo apt-get install -y -qq libxrender1 libxi6 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 libgl1 >/dev/null || true
+          npm install --prefix factory --no-audit --no-fund
+      - name: Depth
+        if: steps.what.outputs.walls == 'true'
+        run: python factory/depth.py
+      - name: Shape
+        if: steps.what.outputs.guest == 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          AI3D_KEY: ${{ secrets.AI3D_KEY }}
+          TRIPO_KEY: ${{ secrets.TRIPO_KEY }}
+          BLENDER_PY: python3.11
+        run: python factory/guest.py
+      - name: Save
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for d in depth guests3d factory/done; do if [ -e "$d" ]; then git add --sparse -- "$d"; fi; done
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit -m "Factory results"
+          for i in 1 2 3 4 5; do git pull --rebase && git push && exit 0; sleep 6; done
+          exit 1

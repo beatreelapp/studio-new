@@ -1,6 +1,5 @@
-```html
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ar">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -30,13 +29,14 @@
     </style>
 </head>
 <body>
-    <div id="info-bar">Studio 3D Open World - TransformControls Active</div>
+    <div dir="rtl" id="info-bar" role="status">جاري تحميل الشارع…</div>
 
     <!-- استدعاء مكتبة Three.js والمتحكمات عبر CDN -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
 
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
     <script>
         // إعداد بيئة المشهد بحسب إعدادات Robin Studio (Sky: #9cc4e4, Ground: #6f7a55)
         const scene = new THREE.Scene();
@@ -46,11 +46,12 @@
         }
 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-        camera.position.set(0, 5, 12);
+        camera.position.set(1.7, 3.2, 14);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.shadowMap.enabled = true;
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        renderer.outputEncoding = THREE.sRGBEncoding;
         document.body.appendChild(renderer.domElement);
 
         // الإضاءة (Sun settings)
@@ -64,7 +65,7 @@
 
         // الأرضية (Ground)
         const groundGeo = new THREE.PlaneGeometry(200, 200);
-        const groundMat = new THREE.MeshStandardMaterial({ color: 0x6f7a55, roughness: 0.8 });
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0x897d6a, roughness: 0.8 });
         const ground = new THREE.Mesh(groundGeo, groundMat);
         ground.rotation.x = -Math.PI / 2;
         ground.receiveShadow = true;
@@ -73,36 +74,54 @@
         // مجسمات المشهد الافتراضية القابلة للتحريك
         const interactiveObjects = new THREE.Group();
         
-        const boxGeo = new THREE.BoxGeometry(2, 2, 2);
-        const boxMat = new THREE.MeshStandardMaterial({ color: 0x3399ff });
-        const sampleBox = new THREE.Mesh(boxGeo, boxMat);
-        sampleBox.position.set(0, 1, 0);
-        sampleBox.castShadow = true;
-        interactiveObjects.add(sampleBox);
-        for (let i = 1; i < 50; i++) {
-            const cube = sampleBox.clone();
-            const row = Math.floor((i - 1) / 7);
-            const column = (i - 1) % 7;
-            cube.position.set((column - 3) * 4, 1, -(row + 1) * 4);
-            interactiveObjects.add(cube);
-        }
+        const status = document.getElementById('info-bar');
+        const manager = new THREE.LoadingManager();
+        let loadFailed = false;
+        manager.onError = () => {
+            loadFailed = true;
+            status.textContent = 'تعذّر تحميل الشارع. حدّث الصفحة للمحاولة مجدداً.';
+        };
+        manager.onLoad = () => { if (!loadFailed) status.hidden = true; };
+        const roadMap = new THREE.TextureLoader(manager).load('street/road.jpg');
+        roadMap.encoding = THREE.sRGBEncoding;
+        roadMap.wrapT = THREE.RepeatWrapping;
+        roadMap.repeat.y = 5;
+        roadMap.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+        const road = new THREE.Mesh(new THREE.PlaneGeometry(9, 67.5),
+            new THREE.MeshBasicMaterial({map: roadMap}));
+        road.rotation.x = -Math.PI / 2;
+        road.position.set(0, 0.015, -11);
+        scene.add(road);
 
-        const sphereGeo = new THREE.SphereGeometry(1.2, 32, 32);
-        const sphereMat = new THREE.MeshStandardMaterial({ color: 0xff4757 });
-        const sampleSphere = new THREE.Mesh(sphereGeo, sphereMat);
-        sampleSphere.position.set(4, 1.2, 0);
-        sampleSphere.castShadow = true;
-        interactiveObjects.add(sampleSphere);
+        new THREE.GLTFLoader(manager).load('street/houses.gltf', gltf => {
+            const models = gltf.scene.children;
+            function placeBuilding(side, z, variant) {
+                const building = models[variant].clone(true);
+                // The original entrance faces +Z. Turn it toward the centre line.
+                building.rotation.y = -side * Math.PI / 2;
+                const bounds = new THREE.Box3().setFromObject(building);
+                building.position.x += side < 0 ? -4.5 - bounds.max.x : 4.5 - bounds.min.x;
+                building.position.y -= bounds.min.y;
+                building.position.z = z;
+                interactiveObjects.add(building);
+            }
+            [[-1,2,0],[1,-1,2],[-1,-10,1],[1,-13,0],
+             [-1,-22,2],[1,-25,1],[-1,-35,0],[1,-37,2]]
+                .forEach(args => placeBuilding(...args));
+        });
 
         scene.add(interactiveObjects);
 
         // تحكم الكاميرا (OrbitControls)
         const orbit = new THREE.OrbitControls(camera, renderer.domElement);
         orbit.enableDamping = true;
+        orbit.target.set(-1.6, 2.8, -5);
+        orbit.maxPolarAngle = Math.PI * 0.49;
+        orbit.update();
 
         // ميزة أزرار التحريك المطلوبة (TransformControls)
         const transformControl = new THREE.TransformControls(camera, renderer.domElement);
-        transformControl.attach(sampleBox); // ربط افتراضي بالمجسم الأول
+        // Select a building to edit it. // ربط افتراضي بالمجسم الأول
         scene.add(transformControl);
 
         // منع تحريك الكاميرا أثناء سحب الأزرار
@@ -133,7 +152,9 @@
             const intersects = raycaster.intersectObjects(interactiveObjects.children, true);
 
             if (intersects.length > 0) {
-                transformControl.attach(intersects[0].object);
+                let selected = intersects[0].object;
+                while (selected.parent !== interactiveObjects) selected = selected.parent;
+                transformControl.attach(selected);
             }
         });
 
@@ -154,5 +175,3 @@
     </script>
 </body>
 </html>
-
-```

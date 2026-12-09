@@ -137,6 +137,33 @@
                 const parentRotation = node.parent.getWorldQuaternion(new THREE.Quaternion());
                 node.quaternion.premultiply(parentRotation.clone().invert().multiply(turn).multiply(parentRotation));
             });
+            // Lift the relaxed hands slightly so the knuckles follow the forearms.
+            for (const side of ['r', 'l']) {
+                const wrist = arms.getObjectByName('wrist' + side);
+                const lift = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.32);
+                const basis = wrist.parent.getWorldQuaternion(new THREE.Quaternion());
+                wrist.quaternion.premultiply(basis.clone().invert().multiply(lift).multiply(basis));
+            }
+            // Local Z flexes each finger toward the palm, mirrored for the left hand.
+            // Increase flexion gradually from the index to the little finger.
+            const relaxedCurl = {
+                index:  [0.09, 0.26, 0.10],
+                middle: [0.15, 0.37, 0.16],
+                ring:   [0.22, 0.47, 0.20],
+                pinky:  [0.26, 0.54, 0.24],
+                thumb:  [0.02, 0.12, 0.06]
+            };
+            for (const [finger, joints] of Object.entries(relaxedCurl)) {
+                for (const side of ['r', 'l']) {
+                    joints.forEach((angle, joint) => {
+                        const bone = arms.getObjectByName('finger_' + finger + (joint + 1) + side);
+                        if (!bone) return;
+                        bone.rotateZ(side === 'r' ? angle : -angle);
+                        if (joint === 0 && finger === 'pinky') bone.rotateX(0.10);
+                        if (joint === 0 && finger === 'index') bone.rotateX(-0.06);
+                    });
+                }
+            }
             arms.scale.setScalar(0.085);
             arms.position.set(0, -0.17, -0.065);
             handsRig.add(arms);

@@ -159,32 +159,42 @@
                 updateBuildingBounds(building);
                 return buildingBounds.get(building);
             }
-            [[-1,2,0],[-1,-10,1],[1,-13,0],
-             [-1,-22,2],[1,-25,1],[-1,-35,0],[1,-37,2]]
-                .forEach(args => placeBuilding(...args));
-            const southWall = placeBuilding(1, 10, 0, { finish: 'cement' }).min.z;
-            const northHouse = placeBuilding(1, -1, 2);
-            const alleyWidth = southWall - northHouse.max.z;
-            const alleyLength = Math.max(...[...buildingBounds.values()].map(box => box.max.x)) - 4.5;
             const alleyMap = new THREE.TextureLoader(manager).load('street/alley.webp');
             alleyMap.encoding = THREE.sRGBEncoding;
             alleyMap.anisotropy = roadMap.anisotropy;
-            const alley = new THREE.Mesh(new THREE.PlaneGeometry(alleyWidth, alleyLength),
-                new THREE.MeshBasicMaterial({map: alleyMap}));
-            alley.rotation.order = 'YXZ';
-            alley.rotation.set(-Math.PI / 2, Math.PI / 2, 0);
-            alley.position.set(4.5 + alleyLength / 2, road.position.y, northHouse.max.z + alleyWidth / 2);
-            scene.add(alley);
-
-            const frontRowBounds = [...buildingBounds.values()];
+            const alleyMaterial = new THREE.MeshBasicMaterial({map: alleyMap});
+            function paveRow(boxes) {
+                boxes.sort((a, b) => b.min.z - a.min.z);
+                for (let i = 1; i < boxes.length; i++) {
+                    const a = boxes[i - 1], b = boxes[i];
+                    const width = a.min.z - b.max.z;
+                    const left = Math.min(a.min.x, b.min.x);
+                    const right = Math.max(a.max.x, b.max.x);
+                    const alley = new THREE.Mesh(new THREE.PlaneGeometry(width, right - left), alleyMaterial);
+                    alley.rotation.set(-Math.PI / 2, Math.PI / 2, 0, 'YXZ');
+                    alley.position.set((left + right) / 2, road.position.y, (a.min.z + b.max.z) / 2);
+                    scene.add(alley);
+                }
+            }
+            const frontRows = new Map([[-1, []], [1, []]]);
+            for (const [side, z, variant, finish] of [
+                [-1,2,0],[-1,-10,1],[-1,-22,2],[-1,-35,0],
+                [1,10,0,'cement'],[1,-1,2],[1,-13,0],[1,-25,1],[1,-37,2]
+            ]) {
+                frontRows.get(side).push(placeBuilding(side, z, variant, { finish }));
+            }
+            for (const boxes of frontRows.values()) paveRow(boxes);
             function addRearRow(side, nearEdge, designs) {
-                const outerWall = Math.max(...frontRowBounds.map(box =>
+                const boxes = [];
+                const outerWall = Math.max(...frontRows.get(side).map(box =>
                     side < 0 ? -box.min.x : box.max.x));
                 const frontage = outerWall + 6;
                 for (const [variant, finish] of designs) {
                     const box = placeBuilding(side, 0, variant, { finish, frontage, nearEdge });
+                    boxes.push(box);
                     nearEdge = box.min.z - 4;
                 }
+                paveRow(boxes);
             }
             addRearRow(-1, 6, [[1, 'brown'], [0], [2], [1]]);
             addRearRow(1, 8, [[2], [1], [0], [2, 'brown']]);

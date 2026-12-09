@@ -50,12 +50,10 @@
 
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
     <script>
-        // إعداد بيئة المشهد بحسب إعدادات Robin Studio (Sky: #9cc4e4, Ground: #6f7a55)
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x9cc4e4);
-        if (true) { // fog enabled
-            scene.fog = new THREE.FogExp2(0x9cc4e4, 0.015);
-        }
+        const dustColor = new THREE.Color(0xc3a17e).convertSRGBToLinear();
+        scene.background = dustColor;
+        scene.fog = new THREE.FogExp2(dustColor, 0.015);
 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
         camera.position.set(1.7, 3.2, 14);
@@ -113,6 +111,11 @@
             status.textContent = 'تعذّر تحميل الشارع. حدّث الصفحة للمحاولة مجدداً.';
         };
         manager.onLoad = () => { if (!loadFailed) status.hidden = true; };
+        new THREE.TextureLoader(manager).load('street/dusty-sky.jpg', panorama => {
+            panorama.mapping = THREE.EquirectangularReflectionMapping;
+            panorama.encoding = THREE.sRGBEncoding;
+            scene.background = panorama;
+        });
         const roadMap = new THREE.TextureLoader(manager).load('street/road.jpg');
         roadMap.encoding = THREE.sRGBEncoding;
         roadMap.wrapT = THREE.RepeatWrapping;

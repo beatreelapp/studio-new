@@ -159,10 +159,22 @@
                 updateBuildingBounds(building);
                 return buildingBounds.get(building);
             }
-            [[-1,2,0],[1,-1,2],[-1,-10,1],[1,-13,0],
+            [[-1,2,0],[-1,-10,1],[1,-13,0],
              [-1,-22,2],[1,-25,1],[-1,-35,0],[1,-37,2]]
                 .forEach(args => placeBuilding(...args));
-            placeBuilding(1, 10, 0, { finish: 'cement' });
+            const southWall = placeBuilding(1, 10, 0, { finish: 'cement' }).min.z;
+            const northHouse = placeBuilding(1, -1, 2);
+            const alleyWidth = southWall - northHouse.max.z;
+            const alleyLength = Math.max(...[...buildingBounds.values()].map(box => box.max.x)) - 4.5;
+            const alleyMap = new THREE.TextureLoader(manager).load('street/alley.webp');
+            alleyMap.encoding = THREE.sRGBEncoding;
+            alleyMap.anisotropy = roadMap.anisotropy;
+            const alley = new THREE.Mesh(new THREE.PlaneGeometry(alleyWidth, alleyLength),
+                new THREE.MeshBasicMaterial({map: alleyMap}));
+            alley.rotation.order = 'YXZ';
+            alley.rotation.set(-Math.PI / 2, Math.PI / 2, 0);
+            alley.position.set(4.5 + alleyLength / 2, road.position.y, northHouse.max.z + alleyWidth / 2);
+            scene.add(alley);
 
             const frontRowBounds = [...buildingBounds.values()];
             function addRearRow(side, nearEdge, designs) {

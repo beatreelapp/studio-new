@@ -26,11 +26,23 @@
             z-index: 10;
             box-shadow: 0 2px 5px rgba(0,0,0,0.3);
         }
+
+        canvas, #stick { touch-action: none; }
+        canvas { display: block; }
+        #mode, #stick, #hint { position: fixed; z-index: 2; color: white; }
+        #mode, #stick { background: #18212dbb; border: 1px solid #ffffff80; }
+        #mode { right: 12px; top: 12px; padding: 9px; border-radius: 8px; }
+        #stick { left: 6vw; bottom: 8vh; width: 96px; height: 96px; border-radius: 50%; }
+        #knob { position: absolute; inset: 30px; border-radius: 50%; background: #fff9; pointer-events: none; }
+        #hint { right: 5vw; bottom: 9vh; background: #18212daa; padding: 6px; border-radius: 6px; pointer-events: none; }
     </style>
 </head>
 <body>
     <div dir="rtl" id="info-bar" role="status">جاري تحميل الشارع…</div>
 
+    <button id="mode">تعديل المشهد</button>
+    <div id="stick" aria-label="عصا الحركة"><span id="knob"></span></div>
+    <small id="hint">اسحب لتدوير الكاميرا</small>
     <!-- استدعاء مكتبة Three.js والمتحكمات عبر CDN -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
@@ -126,7 +138,7 @@
 
         // منع تحريك الكاميرا أثناء سحب الأزرار
         transformControl.addEventListener('dragging-changed', function (event) {
-            orbit.enabled = !event.value;
+            orbit.enabled = editing && !event.value;
         });
 
         // التبديل السريع بين وضعيات التحريك بالأزرار أو لوحة المفاتيح
@@ -143,7 +155,7 @@
         const mouse = new THREE.Vector2();
 
         window.addEventListener('pointerdown', (event) => {
-            if (event.target.tagName !== 'CANVAS') return;
+            if (!editing || event.target.tagName !== 'CANVAS') return;
 
             mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
             mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
@@ -158,10 +170,94 @@
             }
         });
 
+        const stick = document.querySelector('#stick');
+        const knob = document.querySelector('#knob');
+        const hint = document.querySelector('#hint');
+        const mode = document.querySelector('#mode');
+        const canvas = renderer.domElement;
+        const clock = new THREE.Clock();
+        const walkingPosition = new THREE.Vector3(0, 1.65, 14);
+        let editing = false, yaw = 0, pitch = 0;
+        let moveId = null, lookId = null, right = 0, forward = 0;
+        let lastX = 0, lastY = 0;
+        function aim() { camera.rotation.set(pitch, yaw, 0, 'YXZ'); }
+        function stopMoving() {
+            moveId = null;
+            right = forward = 0;
+            knob.style.transform = '';
+        }
+        function resetInput() { stopMoving(); lookId = null; }
+        function moveStick(e) {
+            if (moveId !== e.pointerId) return;
+            const rect = stick.getBoundingClientRect();
+            const x = e.clientX - rect.left - rect.width / 2;
+            const y = e.clientY - rect.top - rect.height / 2;
+            const length = Math.max(32, Math.hypot(x, y));
+            right = x / length;
+            forward = -y / length;
+            knob.style.transform = 'translate(' + 32 * right + 'px,' + -32 * forward + 'px)';
+        }
+        stick.onpointerdown = e => {
+            if (editing || moveId !== null) return;
+            moveId = e.pointerId;
+            stick.setPointerCapture(moveId);
+            moveStick(e);
+        };
+        stick.onpointermove = moveStick;
+        stick.onlostpointercapture = stick.onpointercancel = stick.onpointerup = e => {
+            if (moveId === e.pointerId) stopMoving();
+        };
+        canvas.addEventListener('pointerdown', e => {
+            if (editing || lookId !== null) return;
+            lookId = e.pointerId;
+            canvas.setPointerCapture(lookId);
+            lastX = e.clientX;
+            lastY = e.clientY;
+        });
+        canvas.addEventListener('pointermove', e => {
+            if (editing || lookId !== e.pointerId) return;
+            yaw -= (e.clientX - lastX) * 0.005;
+            pitch = THREE.MathUtils.clamp(pitch - (e.clientY - lastY) * 0.005, -1.35, 1.35);
+            lastX = e.clientX;
+            lastY = e.clientY;
+            aim();
+        });
+        for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+            canvas.addEventListener(event, e => { if (lookId === e.pointerId) lookId = null; });
+        }
+        window.addEventListener('blur', resetInput);
+        document.addEventListener('visibilitychange', resetInput);
+        orbit.enabled = transformControl.enabled = false;
+        camera.position.copy(walkingPosition);
+        aim();
+        mode.onclick = () => {
+            resetInput();
+            editing = !editing;
+            orbit.enabled = transformControl.enabled = editing;
+            stick.hidden = hint.hidden = editing;
+            mode.textContent = editing ? 'العودة للمشي' : 'تعديل المشهد';
+            if (editing) {
+                walkingPosition.copy(camera.position);
+                camera.position.set(1.7, 3.2, 14);
+                orbit.target.set(-1.6, 2.8, -5);
+                orbit.update();
+            } else {
+                transformControl.detach();
+                camera.position.copy(walkingPosition);
+                aim();
+            }
+        };
         // حلقة الرسم والتحديث التلقائي
         function animate() {
             requestAnimationFrame(animate);
-            orbit.update();
+            const step = 3.4 * Math.min(clock.getDelta(), 0.05);
+            if (editing) orbit.update();
+            else {
+                const dx = right * Math.cos(yaw) - forward * Math.sin(yaw);
+                const dz = -right * Math.sin(yaw) - forward * Math.cos(yaw);
+                camera.position.x = THREE.MathUtils.clamp(camera.position.x + dx * step, -4.25, 4.25);
+                camera.position.z = THREE.MathUtils.clamp(camera.position.z + dz * step, -44.5, 22.5);
+            }
             renderer.render(scene, camera);
         }
         animate();

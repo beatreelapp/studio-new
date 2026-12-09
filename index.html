@@ -107,8 +107,28 @@
 
         new THREE.GLTFLoader(manager).load('street/houses.gltf', gltf => {
             const models = gltf.scene.children;
-            function placeBuilding(side, z, variant) {
+            // Recolour the terracotta wall pixels in the shared photographic atlas.
+            // Neutral window frames, dark openings and brown wood retain their texture.
+            function cementFacade(mesh) {
+                if (!mesh.isMesh || !mesh.material.map) return;
+                const material = mesh.material.clone();
+                material.onBeforeCompile = shader => {
+                    const mapChunk = THREE.ShaderChunk.map_fragment.replace(
+                        'texelColor = mapTexelToLinear( texelColor );',
+                        `vec3 c = texelColor.rgb;
+                        float wall = smoothstep(0.06, 0.14, c.r - c.g)
+                                   * smoothstep(0.025, 0.09, (c.r - c.g) - (c.g - c.b));
+                        float grey = dot(c, vec3(0.299, 0.587, 0.114));
+                        texelColor.rgb = mix(c, vec3(grey), wall);
+                        texelColor = mapTexelToLinear( texelColor );`
+                    );
+                    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', mapChunk);
+                };
+                mesh.material = material;
+            }
+            function placeBuilding(side, z, variant, cement = false) {
                 const building = models[variant].clone(true);
+                if (cement) building.traverse(cementFacade);
                 // The original entrance faces +Z. Turn it toward the centre line.
                 building.rotation.y = -side * Math.PI / 2;
                 const bounds = new THREE.Box3().setFromObject(building);
@@ -120,6 +140,7 @@
             [[-1,2,0],[1,-1,2],[-1,-10,1],[1,-13,0],
              [-1,-22,2],[1,-25,1],[-1,-35,0],[1,-37,2]]
                 .forEach(args => placeBuilding(...args));
+            placeBuilding(1, 10, 0, true);
         });
 
         scene.add(interactiveObjects);

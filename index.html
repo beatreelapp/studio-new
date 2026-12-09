@@ -134,11 +134,13 @@
                 if (!node.isBone || !/^bicep[._]?[rl]$/.test(node.name)) return;
                 const side = node.name.endsWith('r') ? 1 : -1;
                 const turn = new THREE.Quaternion().setFromEuler(
-                    new THREE.Euler(0.44, side * 0.98, 0, 'XYZ'));
+                    new THREE.Euler(0.02, side * 0.73, 0, 'XYZ'));
                 const parentRotation = node.parent.getWorldQuaternion(new THREE.Quaternion());
                 node.quaternion.premultiply(parentRotation.clone().invert().multiply(turn).multiply(parentRotation));
                 walkingArms.push({
                     bone: node, rest: node.quaternion.clone(), side,
+                    anchor: node.position.clone(),
+                    outward: new THREE.Vector3(side, 0, 0).applyQuaternion(parentRotation.clone().invert()),
                     axis: new THREE.Vector3(1, 0, 0).applyQuaternion(parentRotation.clone().invert())
                 });
             });
@@ -170,7 +172,7 @@
                 }
             }
             arms.scale.setScalar(0.085);
-            arms.position.set(0, -0.17, -0.065);
+            arms.position.set(0, -0.19, -0.065);
             handsRig.add(arms);
         });
         const roadMap = new THREE.TextureLoader(manager).load('street/road.jpg');
@@ -407,9 +409,12 @@
             const speedFraction = step > 0 ? Math.min(distance / step, 1) : 0;
             swingWeight += (speedFraction - swingWeight) * (1 - Math.exp(-12 * dt));
             if (speedFraction === 0 && swingWeight < 0.001) swingWeight = 0;
-            const swing = Math.sin(stridePhase) * swingWeight;
+            const swing = Math.sin(stridePhase) * Math.sqrt(swingWeight);
             for (const arm of walkingArms) {
-                arm.bone.quaternion.setFromAxisAngle(arm.axis, arm.side * swing * 0.075).multiply(arm.rest);
+                // Keep the hands near the corners in both screen orientations.
+                const spread = (camera.aspect - 0.52) * 0.30 / 0.085;
+                arm.bone.position.copy(arm.anchor).addScaledVector(arm.outward, spread);
+                arm.bone.quaternion.setFromAxisAngle(arm.axis, arm.side * swing * 0.34).multiply(arm.rest);
             }
             handsRig.position.y = -0.006 * (1 - Math.cos(2 * stridePhase)) * swingWeight;
         }
@@ -432,7 +437,6 @@
             renderer.clear();
             renderer.render(scene, camera);
             if (!editing) {
-                handsRig.position.z = -Math.max(0, 0.55 - camera.aspect) * 0.6;
                 renderer.clearDepth();
                 renderer.render(handsScene, handsCamera);
             }

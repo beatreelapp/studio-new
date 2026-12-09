@@ -184,11 +184,21 @@
                 frontRows.get(side).push(placeBuilding(side, z, variant, { finish }));
             }
             for (const boxes of frontRows.values()) paveRow(boxes);
+            const rowSpacing = 6;
+            const sideRoadGeometry = new THREE.PlaneGeometry(rowSpacing, road.geometry.parameters.height);
+            const roadUV = sideRoadGeometry.attributes.uv;
+            for (let i = 0; i < roadUV.count; i++) {
+                roadUV.setY(i, roadUV.getY(i) * road.geometry.parameters.width / rowSpacing);
+            }
             function addRearRow(side, nearEdge, designs) {
                 const boxes = [];
                 const outerWall = Math.max(...frontRows.get(side).map(box =>
                     side < 0 ? -box.min.x : box.max.x));
-                const frontage = outerWall + 6;
+                const frontage = outerWall + rowSpacing;
+                const sideRoad = new THREE.Mesh(sideRoadGeometry, road.material);
+                sideRoad.rotation.copy(road.rotation);
+                sideRoad.position.set(side * (outerWall + rowSpacing / 2), road.position.y, road.position.z);
+                scene.add(sideRoad);
                 for (const [variant, finish] of designs) {
                     const box = placeBuilding(side, 0, variant, { finish, frontage, nearEdge });
                     boxes.push(box);

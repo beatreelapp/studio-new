@@ -128,9 +128,10 @@
             const models = gltf.scene.children;
             // Recolour the terracotta wall pixels in the shared photographic atlas.
             // Neutral window frames, dark openings and brown wood retain their texture.
-            function cementFacade(mesh) {
+            function tintFacade(mesh, finish) {
                 if (!mesh.isMesh || !mesh.material.map) return;
                 const material = mesh.material.clone();
+                material.customProgramCacheKey = () => 'wall-' + finish;
                 material.onBeforeCompile = shader => {
                     const mapChunk = THREE.ShaderChunk.map_fragment.replace(
                         'texelColor = mapTexelToLinear( texelColor );',
@@ -138,29 +139,43 @@
                         float wall = smoothstep(0.06, 0.14, c.r - c.g)
                                    * smoothstep(0.025, 0.09, (c.r - c.g) - (c.g - c.b));
                         float grey = dot(c, vec3(0.299, 0.587, 0.114));
-                        texelColor.rgb = mix(c, vec3(grey), wall);
+                        texelColor.rgb = mix(c, grey * ${finish === 'brown' ? 'vec3(0.94, 0.70, 0.49)' : 'vec3(1.0)'}, wall);
                         texelColor = mapTexelToLinear( texelColor );`
                     );
                     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', mapChunk);
                 };
                 mesh.material = material;
             }
-            function placeBuilding(side, z, variant, cement = false) {
+            function placeBuilding(side, z, variant, { finish, frontage = 4.5, nearEdge } = {}) {
                 const building = models[variant].clone(true);
-                if (cement) building.traverse(cementFacade);
+                if (finish) building.traverse(mesh => tintFacade(mesh, finish));
                 // The original entrance faces +Z. Turn it toward the centre line.
                 building.rotation.y = -side * Math.PI / 2;
                 const bounds = new THREE.Box3().setFromObject(building);
-                building.position.x += side < 0 ? -4.5 - bounds.max.x : 4.5 - bounds.min.x;
+                building.position.x += side < 0 ? -frontage - bounds.max.x : frontage - bounds.min.x;
                 building.position.y -= bounds.min.y;
-                building.position.z = z;
+                building.position.z = nearEdge === undefined ? z : nearEdge - bounds.max.z;
                 interactiveObjects.add(building);
                 updateBuildingBounds(building);
+                return buildingBounds.get(building);
             }
             [[-1,2,0],[1,-1,2],[-1,-10,1],[1,-13,0],
              [-1,-22,2],[1,-25,1],[-1,-35,0],[1,-37,2]]
                 .forEach(args => placeBuilding(...args));
-            placeBuilding(1, 10, 0, true);
+            placeBuilding(1, 10, 0, { finish: 'cement' });
+
+            const frontRowBounds = [...buildingBounds.values()];
+            function addRearRow(side, nearEdge, designs) {
+                const outerWall = Math.max(...frontRowBounds.map(box =>
+                    side < 0 ? -box.min.x : box.max.x));
+                const frontage = outerWall + 6;
+                for (const [variant, finish] of designs) {
+                    const box = placeBuilding(side, 0, variant, { finish, frontage, nearEdge });
+                    nearEdge = box.min.z - 4;
+                }
+            }
+            addRearRow(-1, 6, [[1, 'brown'], [0], [2], [1]]);
+            addRearRow(1, 8, [[2], [1], [0], [2, 'brown']]);
         });
 
         scene.add(interactiveObjects);

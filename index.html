@@ -116,6 +116,31 @@
             panorama.encoding = THREE.sRGBEncoding;
             scene.background = panorama;
         });
+        // A separate foreground pass keeps the hands visible beside walls.
+        const handsScene = new THREE.Scene();
+        const handsCamera = camera.clone();
+        handsCamera.position.set(0, 0, 0);
+        const handsRig = new THREE.Group();
+        handsScene.add(handsRig, new THREE.HemisphereLight(0xffefd9, 0x9a8674, 1.15));
+        const handsLight = new THREE.DirectionalLight(0xffe6c1, 0.8);
+        handsLight.position.set(-2, 4, 1);
+        handsScene.add(handsLight);
+        renderer.autoClear = false;
+        new THREE.GLTFLoader(manager).load('player/arms.glb', ({scene: arms}) => {
+            arms.updateMatrixWorld(true);
+            arms.traverse(node => {
+                if (node.isSkinnedMesh) node.frustumCulled = false;
+                if (!node.isBone || !/^bicep[._]?[rl]$/.test(node.name)) return;
+                const side = node.name.endsWith('r') ? 1 : -1;
+                const turn = new THREE.Quaternion().setFromEuler(
+                    new THREE.Euler(0.44, side * 0.98, 0, 'XYZ'));
+                const parentRotation = node.parent.getWorldQuaternion(new THREE.Quaternion());
+                node.quaternion.premultiply(parentRotation.clone().invert().multiply(turn).multiply(parentRotation));
+            });
+            arms.scale.setScalar(0.085);
+            arms.position.set(0, -0.17, -0.065);
+            handsRig.add(arms);
+        });
         const roadMap = new THREE.TextureLoader(manager).load('street/road.jpg');
         roadMap.encoding = THREE.sRGBEncoding;
         roadMap.wrapT = THREE.RepeatWrapping;
@@ -354,7 +379,13 @@
                 const nextZ = camera.position.z + dz * step;
                 if (canWalk(camera.position.x, nextZ)) camera.position.z = nextZ;
             }
+            renderer.clear();
             renderer.render(scene, camera);
+            if (!editing) {
+                handsRig.position.z = -Math.max(0, 0.55 - camera.aspect) * 0.6;
+                renderer.clearDepth();
+                renderer.render(handsScene, handsCamera);
+            }
         }
         animate();
 
@@ -362,6 +393,8 @@
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
+            handsCamera.aspect = camera.aspect;
+            handsCamera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
         });
     </script>

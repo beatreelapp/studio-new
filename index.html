@@ -85,6 +85,25 @@
 
         // مجسمات المشهد الافتراضية القابلة للتحريك
         const interactiveObjects = new THREE.Group();
+        const buildingBounds = new Map();
+        const playerRadius = 0.25;
+        const groundLimit = groundGeo.parameters.width / 2 - playerRadius;
+
+        function updateBuildingBounds(building) {
+            building.updateWorldMatrix(true, true);
+            const bounds = buildingBounds.get(building) || new THREE.Box3();
+            buildingBounds.set(building, bounds.setFromObject(building));
+        }
+
+        function canWalk(x, z) {
+            if (Math.abs(x) > groundLimit || Math.abs(z) > groundLimit) return false;
+            for (const bounds of buildingBounds.values()) {
+                const dx = x - THREE.MathUtils.clamp(x, bounds.min.x, bounds.max.x);
+                const dz = z - THREE.MathUtils.clamp(z, bounds.min.z, bounds.max.z);
+                if (dx * dx + dz * dz < playerRadius * playerRadius) return false;
+            }
+            return true;
+        }
         
         const status = document.getElementById('info-bar');
         const manager = new THREE.LoadingManager();
@@ -136,6 +155,7 @@
                 building.position.y -= bounds.min.y;
                 building.position.z = z;
                 interactiveObjects.add(building);
+                updateBuildingBounds(building);
             }
             [[-1,2,0],[1,-1,2],[-1,-10,1],[1,-13,0],
              [-1,-22,2],[1,-25,1],[-1,-35,0],[1,-37,2]]
@@ -156,6 +176,9 @@
         const transformControl = new THREE.TransformControls(camera, renderer.domElement);
         // Select a building to edit it. // ربط افتراضي بالمجسم الأول
         scene.add(transformControl);
+        transformControl.addEventListener('objectChange', () => {
+            if (transformControl.object) updateBuildingBounds(transformControl.object);
+        });
 
         // منع تحريك الكاميرا أثناء سحب الأزرار
         transformControl.addEventListener('dragging-changed', function (event) {
@@ -276,8 +299,10 @@
             else {
                 const dx = right * Math.cos(yaw) - forward * Math.sin(yaw);
                 const dz = -right * Math.sin(yaw) - forward * Math.cos(yaw);
-                camera.position.x = THREE.MathUtils.clamp(camera.position.x + dx * step, -4.25, 4.25);
-                camera.position.z = THREE.MathUtils.clamp(camera.position.z + dz * step, -44.5, 22.5);
+                const nextX = camera.position.x + dx * step;
+                if (canWalk(nextX, camera.position.z)) camera.position.x = nextX;
+                const nextZ = camera.position.z + dz * step;
+                if (canWalk(camera.position.x, nextZ)) camera.position.z = nextZ;
             }
             renderer.render(scene, camera);
         }

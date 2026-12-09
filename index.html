@@ -121,6 +121,7 @@
         const handsCamera = camera.clone();
         handsCamera.position.set(0, 0, 0);
         const handsRig = new THREE.Group();
+        const walkingArms = [];
         handsScene.add(handsRig, new THREE.HemisphereLight(0xffefd9, 0x9a8674, 1.15));
         const handsLight = new THREE.DirectionalLight(0xffe6c1, 0.8);
         handsLight.position.set(-2, 4, 1);
@@ -136,6 +137,10 @@
                     new THREE.Euler(0.44, side * 0.98, 0, 'XYZ'));
                 const parentRotation = node.parent.getWorldQuaternion(new THREE.Quaternion());
                 node.quaternion.premultiply(parentRotation.clone().invert().multiply(turn).multiply(parentRotation));
+                walkingArms.push({
+                    bone: node, rest: node.quaternion.clone(), side,
+                    axis: new THREE.Vector3(1, 0, 0).applyQuaternion(parentRotation.clone().invert())
+                });
             });
             // Lift the relaxed hands slightly so the knuckles follow the forearms.
             for (const side of ['r', 'l']) {
@@ -394,9 +399,25 @@
             }
         };
         // حلقة الرسم والتحديث التلقائي
+        let stridePhase = 0;
+        let swingWeight = 0;
+        function updateArmSwing(distance, step, dt) {
+            // Advance one left-right cycle per 2.6 metres of actual travel.
+            stridePhase = (stridePhase + distance * 2 * Math.PI / 2.6) % (2 * Math.PI);
+            const speedFraction = step > 0 ? Math.min(distance / step, 1) : 0;
+            swingWeight += (speedFraction - swingWeight) * (1 - Math.exp(-12 * dt));
+            if (speedFraction === 0 && swingWeight < 0.001) swingWeight = 0;
+            const swing = Math.sin(stridePhase) * swingWeight;
+            for (const arm of walkingArms) {
+                arm.bone.quaternion.setFromAxisAngle(arm.axis, arm.side * swing * 0.075).multiply(arm.rest);
+            }
+            handsRig.position.y = -0.006 * (1 - Math.cos(2 * stridePhase)) * swingWeight;
+        }
         function animate() {
             requestAnimationFrame(animate);
-            const step = 3.4 * Math.min(clock.getDelta(), 0.05);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const step = 3.4 * dt;
+            const startX = camera.position.x, startZ = camera.position.z;
             if (editing) orbit.update();
             else {
                 const dx = right * Math.cos(yaw) - forward * Math.sin(yaw);
@@ -406,6 +427,8 @@
                 const nextZ = camera.position.z + dz * step;
                 if (canWalk(camera.position.x, nextZ)) camera.position.z = nextZ;
             }
+            const distance = editing ? 0 : Math.hypot(camera.position.x - startX, camera.position.z - startZ);
+            updateArmSwing(distance, step, dt);
             renderer.clear();
             renderer.render(scene, camera);
             if (!editing) {
